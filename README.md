@@ -5,10 +5,9 @@
 ### Ubuntu
 
 ```bash
-sudo chmod +x ./install_ubuntu.sh
-sudo ./install_ubuntu.sh
-sudo source ~/.bashrc
-sudo tmux source ~/.tmux/tmux.conf
+chmod +x ./install_ubuntu.sh
+./install_ubuntu.sh   # run as normal user, NOT sudo
+source ~/.bashrc
 pip install neovim debugpy # inside venv, needed for debug
 ```
 

@@ -2,15 +2,127 @@
 set -euo pipefail
 trap 'echo "❌ Script failed at line $LINENO."; exit 1' ERR
 
-echo "🔧 Updating and upgrading system packages..."
-# sudo apt update && sudo apt upgrade -y
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export DEBIAN_FRONTEND=noninteractive
+
+if [ "$(id -u)" -eq 0 ]; then
+  echo "❌ Run this as your normal user (not root / sudo). It calls sudo when needed."
+  exit 1
+fi
+
+bashrc_add() { # bashrc_add <marker> <content>
+  if ! grep -qF "$1" ~/.bashrc; then
+    printf '\n%s\n' "$2" >>~/.bashrc
+    echo "✅ Added '$1' to ~/.bashrc"
+  fi
+}
+
+echo "🔧 Updating package lists..."
+sudo apt update
 
 echo "📦 Installing essential development tools..."
-sudo apt install -y python3-pip python3-venv tmux git curl software-properties-common unzip alacritty gh pigz bubblewrap rclone
+sudo apt install -y python3-pip python3-venv tmux git curl wget gnupg ca-certificates \
+  software-properties-common apt-transport-https unzip zip pigz build-essential ruby-full \
+  gh rclone sshfs bubblewrap htop tree direnv fontconfig dconf-cli
 
-echo "📦 Installing extra tools for clipboard, search, fuzzy finding..."
-sudo apt install -y xclip ripgrep fd-find fzf ruby-full build-essential
+echo "📦 Installing clipboard, search, fuzzy finding, media tools..."
+# Install one by one so a package missing on this Ubuntu release doesn't abort the rest
+for pkg in xclip wl-clipboard ripgrep fd-find fzf poppler-utils chafa imagemagick \
+  ffmpeg ffmpegthumbnailer vlc libreoffice remmina gnome-network-displays nautilus \
+  gnome-control-center docker.io docker-compose-v2 docker-compose-plugin docker-compose epub-thumbnailer; do
+  sudo apt install -y "$pkg" >/dev/null 2>&1 && echo "  ✅ $pkg" || echo "  ℹ️  $pkg not available, skipping"
+done
+sudo apt install -y libfuse2t64 2>/dev/null || sudo apt install -y libfuse2 || true
 
+# fd is installed as fdfind on Ubuntu
+mkdir -p ~/.local/bin
+ln -sf "$(command -v fdfind)" ~/.local/bin/fd
+
+echo "📦 Installing Alacritty..."
+sudo apt install -y alacritty || {
+  echo "ℹ️  alacritty not in apt, trying snap..."
+  sudo snap install alacritty --classic
+}
+
+echo "🐳 Enabling Docker (adding $USER to docker group)..."
+getent group docker >/dev/null || sudo groupadd docker
+sudo usermod -aG docker "$USER" || true
+
+# ----------------------------
+# NERD FONT (JetBrainsMono, used by alacritty)
+# ----------------------------
+if ! fc-list | grep -qi "JetBrainsMono Nerd Font"; then
+  echo "🔤 Installing JetBrainsMono Nerd Font..."
+  mkdir -p ~/.local/share/fonts/JetBrainsMonoNF
+  curl -fL -o /tmp/JetBrainsMono.tar.xz https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz
+  tar -xJf /tmp/JetBrainsMono.tar.xz -C ~/.local/share/fonts/JetBrainsMonoNF
+  rm -f /tmp/JetBrainsMono.tar.xz
+  fc-cache -f
+else
+  echo "ℹ️  JetBrainsMono Nerd Font already installed"
+fi
+
+# ----------------------------
+# GUI APPS (same as NixOS: brave, vscode, chromium, discord, postman, tailscale, anydesk)
+# ----------------------------
+if ! command -v brave-browser >/dev/null; then
+  echo "🌐 Installing Brave..."
+  sudo curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+  echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" | sudo tee /etc/apt/sources.list.d/brave-browser-release.list >/dev/null
+  sudo apt update && sudo apt install -y brave-browser || echo "⚠️  Brave install failed"
+fi
+
+if ! command -v code >/dev/null; then
+  echo "💻 Installing VS Code..."
+  curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor | sudo tee /usr/share/keyrings/packages.microsoft.gpg >/dev/null
+  echo "deb [arch=amd64 signed-by=/usr/share/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main" | sudo tee /etc/apt/sources.list.d/vscode.list >/dev/null
+  sudo apt update && sudo apt install -y code || echo "⚠️  VS Code install failed"
+fi
+
+if ! command -v tailscale >/dev/null; then
+  echo "🔒 Installing Tailscale..."
+  curl -fsSL https://tailscale.com/install.sh | sh || echo "⚠️  Tailscale install failed"
+fi
+
+for app in chromium postman discord; do
+  if snap list "$app" >/dev/null 2>&1; then
+    echo "ℹ️  snap $app already installed"
+  else
+    echo "📦 Installing snap $app..."
+    sudo timeout 300 snap install "$app" || echo "⚠️  $app install failed/timed out"
+  fi
+done
+
+if ! command -v anydesk >/dev/null; then
+  echo "🖥️  Installing AnyDesk..."
+  curl -fsSL https://keys.anydesk.com/repos/DEB-GPG-KEY | sudo gpg --dearmor -o /usr/share/keyrings/anydesk.gpg
+  echo "deb [signed-by=/usr/share/keyrings/anydesk.gpg] http://deb.anydesk.com/ all main" | sudo tee /etc/apt/sources.list.d/anydesk.list >/dev/null
+  sudo apt update && sudo apt install -y anydesk || echo "⚠️  AnyDesk install failed"
+fi
+
+# ----------------------------
+# GIT + DIRENV + BASH (mirrors nixos/home/home.nix)
+# ----------------------------
+git config --global user.name "dariussingh"
+git config --global user.email "darius2121.ds@gmail.com"
+
+bashrc_add 'direnv hook bash' 'eval "$(direnv hook bash)"'
+
+# UTF-8 locale: without it tmux/nvim show icons and Nerd Font glyphs as "_" or "?"
+sudo apt install -y locales >/dev/null 2>&1 || true
+sudo locale-gen en_US.UTF-8 >/dev/null 2>&1 || true
+sudo update-locale LANG=en_US.UTF-8 >/dev/null 2>&1 || true
+bashrc_add 'DOTFILES LOCALE' '# DOTFILES LOCALE
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+alias tmux="tmux -u"'
+
+bashrc_add 'DOTFILES ALIASES' '# DOTFILES ALIASES
+alias sync-obsidian="cd ~/Development/Obsidian && ./sync_obsidian.sh"
+alias mount-s24="cd ~/Development && sshfs i2v@192.168.1.24:/media/8tb_drive s24_8tb_drive"
+alias mount-s21="cd ~/Development && sshfs i2v@192.168.1.21:/media/2tb_drive ./s21_2tb_drive/"
+alias mount-datacrunch="cd ~/Development && sshfs root@31.22.104.149:/media ./datacrunch_drive"
+alias rebuild-os="cd ~/dotfiles/ && ./install_ubuntu.sh"'
 
 # ----------------------------
 # INSTALL UV (Fast Python package/dependency manager)
@@ -104,12 +216,16 @@ else
   exit 1
 fi
 
+# Clean up the old npm prefix from earlier runs (conflicts with nvm)
+if [ -f ~/.npmrc ]; then sed -i '/^prefix=/d;/^globalconfig=/d' ~/.npmrc; fi
+sed -i '/# npm-global$/d' ~/.bashrc
+
 echo "📥 Installing latest Node.js (LTS) via NVM..."
 nvm install --lts || echo "⚠️  Node.js LTS may already be installed."
 NODE_LTS_VERSION=$(nvm ls --no-colors | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1)
 
 if [[ -n "$NODE_LTS_VERSION" ]]; then
-  nvm use "$NODE_LTS_VERSION"
+  nvm use --delete-prefix "$NODE_LTS_VERSION" --silent
   nvm alias default "$NODE_LTS_VERSION"
   echo "✅ Node.js: $(node -v), NPM: $(npm -v)"
 else
@@ -190,18 +306,8 @@ npm install -g neovim
 # ----------------------------
 echo "🤖 Installing Claude Code CLI..."
 
-# Create npm global directory to avoid sudo installs (ITECS recommended)
-mkdir -p ~/.npm-global
-npm config set prefix ~/.npm-global
-
-# Ensure ~/.npm-global/bin is in PATH
-if ! grep -q 'npm-global' ~/.bashrc; then
-  echo 'export PATH="$HOME/.npm-global/bin:$PATH"  # npm-global' >> ~/.bashrc
-  echo "✅ Added ~/.npm-global/bin to PATH in ~/.bashrc"
-fi
-
-# Reload PATH
-export PATH="$HOME/.npm-global/bin:$PATH"
+# nvm installs global packages in its own user-writable dir (no sudo needed).
+# Do NOT set an npm "prefix" - it is incompatible with nvm.
 
 echo "📦 Installing Claude Code CLI globally..."
 npm install -g @anthropic-ai/claude-code
@@ -211,6 +317,9 @@ echo "✅ Claude Code installed: $(claude --version 2>/dev/null || echo 'install
 echo "📦 Installing Codex CLI globally..."
 npm install -g @openai/codex
 echo "✅ Codex installed: $(codex --version 2>/dev/null || echo 'installed')"
+
+echo "📦 Installing OpenCode globally..."
+npm install -g opencode-ai
 
 
 # ----------------------------
@@ -225,30 +334,29 @@ echo "✅ Lazy.nvim freshly installed to $LAZY_PATH"
 # ----------------------------
 # SYMLINK CONFIGS
 # ----------------------------
-REPO_DIR="$(pwd)"
 echo "🔗 Symlinking Neovim config: ~/.config/nvim -> $REPO_DIR/nvim"
 mkdir -p ~/.config
+rm -rf ~/.config/nvim
 ln -sfn "$REPO_DIR/nvim" ~/.config/nvim
 
-echo "🔗 Symlinking Alacritty config: ~/.config/alacritty -> $REPO_DIR/alacritty"
-ln -sfn "$REPO_DIR/alacritty" ~/.config/alacritty
+echo "🔗 Symlinking Alacritty config"
+rm -rf ~/.config/alacritty
+mkdir -p ~/.config/alacritty
+ln -sfn "$REPO_DIR/alacritty/alacritty.toml" ~/.config/alacritty/alacritty.toml
 
-echo "🔗 Symlinking tmux config: ~/.tmux -> $REPO_DIR/tmux"
+echo "🔗 Symlinking tmux config"
 mkdir -p ~/.tmux
 ln -sfn "$REPO_DIR/tmux/tmux.conf" ~/.tmux/tmux.conf
 
-echo "🔗 Symlinking Claude Code skills: ~/.claude/skills -> $REPO_DIR/ai/skills"
-mkdir -p ~/.claude
-ln -sfn "$REPO_DIR/ai/skills" ~/.claude/skills
-
-echo "🔗 Symlinking OpenCode skills: ~/.config/opencode/skills -> $REPO_DIR/ai/skills"
-mkdir -p ~/.config/opencode
-ln -sfn "$REPO_DIR/ai/skills" ~/.config/opencode/skills
-
-echo "🔗 Symlinking Codex skills: ~/.codex/skills -> $REPO_DIR/ai/skills"
-mkdir -p ~/.codex
-ln -sfn "$REPO_DIR/ai/skills" ~/.codex/skills
-
+# Link each skill individually (same as NixOS) so the skills dirs stay real, writable dirs
+for dir in ~/.claude/skills ~/.config/opencode/skills ~/.codex/skills; do
+  echo "🔗 Symlinking skills into $dir"
+  [ -L "$dir" ] && rm -f "$dir"
+  mkdir -p "$dir"
+  for skill in "$REPO_DIR"/ai/skills/*/; do
+    ln -sfn "${skill%/}" "$dir/$(basename "$skill")"
+  done
+done
 
 echo 'source-file ~/.tmux/tmux.conf' > ~/.tmux.conf
 echo "~/.tmux.conf has been replaced to source ~/.tmux/tmux.conf"
@@ -296,7 +404,48 @@ else
 fi
 
 # ----------------------------
+# GNOME SETTINGS + KEYBINDINGS (mirrors nixos/home/gnome.nix)
+# ----------------------------
+if command -v gsettings >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+  echo "⌨️  Configuring GNOME workspaces and keybindings..."
+  gsettings set org.gnome.mutter dynamic-workspaces false
+  gsettings set org.gnome.desktop.wm.preferences num-workspaces 9
+  for i in 1 2 3 4 5 6 7 8 9; do
+    gsettings set org.gnome.desktop.wm.keybindings "switch-to-workspace-$i" "['<Alt>$i']"
+    gsettings set org.gnome.desktop.wm.keybindings "move-to-workspace-$i" "['<Shift><Alt>$i']"
+    # Ubuntu dock binds Super+N to launch apps; free it so it doesn't clash
+    gsettings set org.gnome.shell.keybindings "switch-to-application-$i" "[]" 2>/dev/null || true
+  done
+
+  KB=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings
+  set_kb() { # idx name command binding
+    gsettings set "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$KB/custom$1/" name "$2"
+    gsettings set "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$KB/custom$1/" command "$3"
+    gsettings set "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$KB/custom$1/" binding "$4"
+  }
+  ALACRITTY="$(command -v alacritty || echo /snap/bin/alacritty)"
+  set_kb 0 "Open Alacritty (Copilot Key)" "$ALACRITTY" "<Shift><Super>TouchpadOff"
+  set_kb 1 "Open File Explorer"           "nautilus"    "<Super>e"
+  set_kb 2 "Open VSCode"                  "code"        "<Super>period"
+  set_kb 3 "Open Settings"                "gnome-control-center" "<Super><Shift>p"
+  set_kb 4 "Open Brave"                   "brave-browser" "<Super>b"
+  set_kb 5 "Open Alacritty (Menu Key)"    "$ALACRITTY"  "Menu"
+  gsettings set org.gnome.settings-daemon.plugins.media-keys custom-keybindings \
+    "['$KB/custom0/', '$KB/custom1/', '$KB/custom2/', '$KB/custom3/', '$KB/custom4/', '$KB/custom5/']"
+
+  # Super+period is the emoji picker in IBus; unbind it so VSCode shortcut works
+  gsettings set org.freedesktop.ibus.panel.emoji hotkey "[]" 2>/dev/null || true
+
+  # Make Alacritty the default terminal
+  gsettings set org.gnome.desktop.default-applications.terminal exec "$ALACRITTY" 2>/dev/null || true
+  echo "✅ GNOME keybindings configured"
+else
+  echo "⚠️  No GNOME session/dbus detected; skipping keybindings. Re-run from a desktop terminal."
+fi
+
+# ----------------------------
 # FINAL MESSAGE
 # ----------------------------
+echo "ℹ️  Log out/in so docker group + keybindings fully apply. Run: sudo tailscale up"
 echo "🔄 Please run 'source ~/.bashrc' or restart your terminal to activate all changes."
 echo "🎉 Full development environment setup is complete!"
