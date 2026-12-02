@@ -29,7 +29,7 @@ echo "📦 Installing clipboard, search, fuzzy finding, media tools..."
 # Install one by one so a package missing on this Ubuntu release doesn't abort the rest
 for pkg in xclip wl-clipboard ripgrep fd-find fzf poppler-utils chafa imagemagick \
   ffmpeg ffmpegthumbnailer vlc libreoffice remmina gnome-network-displays nautilus \
-  gnome-control-center docker.io docker-compose-v2 docker-compose-plugin docker-compose epub-thumbnailer; do
+  gnome-control-center gnome-shell-extension-manager gnome-shell-extensions docker.io docker-compose-v2 docker-compose-plugin docker-compose epub-thumbnailer; do
   sudo apt install -y "$pkg" >/dev/null 2>&1 && echo "  ✅ $pkg" || echo "  ℹ️  $pkg not available, skipping"
 done
 sudo apt install -y libfuse2t64 2>/dev/null || sudo apt install -y libfuse2 || true
@@ -438,6 +438,22 @@ if command -v gsettings >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; th
 
   # Make Alacritty the default terminal
   gsettings set org.gnome.desktop.default-applications.terminal exec "$ALACRITTY" 2>/dev/null || true
+  # Workspace number indicator in the top bar (from gnome-shell-extensions).
+  # Edit enabled-extensions directly: `gnome-extensions enable` fails until the shell reloads.
+  WS_EXT="workspace-indicator@gnome-shell-extensions.gcampax.github.com"
+  if [ -d "/usr/share/gnome-shell/extensions/$WS_EXT" ]; then
+    gsettings set org.gnome.shell disable-user-extensions false
+    ENABLED="$(gsettings get org.gnome.shell enabled-extensions)"
+    if [[ "$ENABLED" != *"$WS_EXT"* ]]; then
+      if [[ "$ENABLED" == "@as []" || "$ENABLED" == "[]" ]]; then
+        gsettings set org.gnome.shell enabled-extensions "['$WS_EXT']"
+      else
+        gsettings set org.gnome.shell enabled-extensions "${ENABLED%]}, '$WS_EXT']"
+      fi
+      echo "✅ Enabled Workspace Indicator extension"
+    fi
+  fi
+
   echo "✅ GNOME keybindings configured"
 else
   echo "⚠️  No GNOME session/dbus detected; skipping keybindings. Re-run from a desktop terminal."
