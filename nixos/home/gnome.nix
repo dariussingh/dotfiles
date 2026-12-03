@@ -28,6 +28,14 @@
       move-to-workspace-7 = [ "<Shift><Alt>7" ];
       move-to-workspace-8 = [ "<Shift><Alt>8" ];
       move-to-workspace-9 = [ "<Shift><Alt>9" ];
+
+      # Ctrl+W closes the window (overrides Ctrl+W in apps, e.g. closing browser tabs)
+      close = [ "<Control>w" ];
+    };
+
+    # Super+Shift+S opens the screenshot tool instead of Print
+    "org/gnome/shell/keybindings" = {
+      show-screenshot-ui = [ "<Shift><Super>s" ];
     };
 
     "org/gnome/settings-daemon/plugins/media-keys" = {

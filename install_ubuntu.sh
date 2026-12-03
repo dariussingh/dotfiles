@@ -417,6 +417,11 @@ if command -v gsettings >/dev/null && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; th
     gsettings set org.gnome.shell.keybindings "switch-to-application-$i" "[]" 2>/dev/null || true
   done
 
+  # Ctrl+W closes the window (overrides Ctrl+W in apps, e.g. closing browser tabs)
+  gsettings set org.gnome.desktop.wm.keybindings close "['<Control>w']"
+  # Super+Shift+S opens the screenshot tool instead of Print
+  gsettings set org.gnome.shell.keybindings show-screenshot-ui "['<Shift><Super>s']"
+
   KB=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings
   set_kb() { # idx name command binding
     gsettings set "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$KB/custom$1/" name "$2"
