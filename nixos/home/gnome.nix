@@ -29,8 +29,8 @@
       move-to-workspace-8 = [ "<Shift><Alt>8" ];
       move-to-workspace-9 = [ "<Shift><Alt>9" ];
 
-      # Ctrl+W closes the window (overrides Ctrl+W in apps, e.g. closing browser tabs)
-      close = [ "<Control>w" ];
+      # Ctrl+Shift+W closes the window
+      close = [ "<Control><Shift>w" ];
     };
 
     # Super+Shift+S opens the screenshot tool instead of Print
